@@ -270,6 +270,45 @@ body {
 }
 
 /* ============================================
+   YEAR IN STARS
+   ============================================ */
+
+@keyframes starIn {
+  from { opacity: 0; transform: scale(0); }
+  60% { opacity: 1; transform: scale(1.8); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes drawLine {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes develop {
+  from { filter: brightness(0.2) sepia(1) blur(4px); }
+  to { filter: none; }
+}
+
+@utility bg-night {
+  background: linear-gradient(170deg, #14123a 0%, #2b2466 100%);
+}
+
+@utility animate-star-in {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: starIn 0.6s ease-out both;
+}
+
+@utility animate-draw-line {
+  stroke-dasharray: 1;
+  animation: drawLine 2.5s ease-in-out both;
+}
+
+@utility animate-develop {
+  animation: develop 1.8s ease-out both;
+}
+
+/* ============================================
    GRADIENT UTILITIES
    ============================================ */
 
@@ -344,6 +383,7 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
+    animation-delay: 0s !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;

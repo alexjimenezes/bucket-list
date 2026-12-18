@@ -65,6 +65,29 @@ export interface Invitation {
   };
 }
 
+export interface WrappedSeason {
+  year: number;
+  phase: 'back' | 'up';
+}
+
+export interface WrappedPhoto {
+  itemId: string;
+  text: string;
+  day: string;
+  url: string;
+}
+
+export interface WrappedStory extends WrappedSeason {
+  quiet: boolean;
+  stars: { id: string; day: string }[];
+  total: number;
+  includesGroup: boolean;
+  season: { month: number; count: number; photos: WrappedPhoto[] } | null;
+  reel: WrappedPhoto[];
+  planted: number;
+  waiting: { id: string; text: string }[];
+}
+
 // API Response types
 export interface ApiResponse<T> {
   data: T;
@@ -93,6 +116,14 @@ export interface InvitationsResponse {
 
 export interface InvitationResponse {
   invitation: Invitation;
+}
+
+export interface WrappedStatusResponse {
+  season: WrappedSeason | null;
+}
+
+export interface WrappedStoryResponse {
+  story: WrappedStory;
 }
 
 export interface MessageResponse {

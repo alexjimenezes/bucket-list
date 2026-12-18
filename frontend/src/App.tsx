@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from './hooks/useAuth';
@@ -5,6 +6,8 @@ import { LandingPage } from './pages/LandingPage';
 import { AuthCallback } from './pages/AuthCallback';
 import { Dashboard } from './pages/Dashboard';
 import { BucketListDetail } from './pages/BucketListDetail';
+
+const Wrapped = lazy(() => import('./pages/Wrapped'));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -72,6 +75,16 @@ function AppRoutes() {
         element={
           <ProtectedRoute>
             <BucketListDetail />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/wrapped"
+        element={
+          <ProtectedRoute>
+            <Suspense fallback={<LoadingScreen />}>
+              <Wrapped />
+            </Suspense>
           </ProtectedRoute>
         }
       />

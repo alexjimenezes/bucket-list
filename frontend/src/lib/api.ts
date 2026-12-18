@@ -6,6 +6,8 @@ import type {
   InvitationsResponse,
   InvitationResponse,
   MessageResponse,
+  WrappedStatusResponse,
+  WrappedStoryResponse,
 } from '../types';
 
 const API_BASE = import.meta.env.VITE_API_URL || '/api';
@@ -155,6 +157,15 @@ export const invitations = {
 
   decline: (id: string) =>
     fetchApi<MessageResponse>(`/invitations/${id}/decline`, { method: 'POST' }),
+};
+
+// Year in Stars wrap up. Days depend on where the user is, so send the time zone.
+const timeZoneQuery = () =>
+  `?tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')}`;
+
+export const wrapped = {
+  status: () => fetchApi<WrappedStatusResponse>(`/wrapped/status${timeZoneQuery()}`),
+  get: () => fetchApi<WrappedStoryResponse>(`/wrapped${timeZoneQuery()}`),
 };
 
 export { ApiError };

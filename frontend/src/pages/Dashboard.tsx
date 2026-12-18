@@ -19,6 +19,7 @@ import {
   ModalDescription,
   ModalFooter,
 } from '../components/ui';
+import { WrappedBanner } from '../components/wrapped/WrappedBanner';
 import { bucketLists, invitations } from '../lib/api';
 import { timeAgo } from '../lib/utils';
 import type { BucketList, Invitation } from '../types';
@@ -290,6 +291,8 @@ export function Dashboard() {
           ))}
         </Card>
       )}
+
+      <WrappedBanner />
 
       {/* Header */}
       <div className="flex items-center justify-between mb-6 animate-fade-in">
