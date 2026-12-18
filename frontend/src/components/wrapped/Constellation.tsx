@@ -34,10 +34,14 @@ const BACKGROUND = Array.from({ length: 45 }, (_, i) => ({
 export function Constellation({
   stars,
   linked = false,
+  highlight,
 }: {
   stars: WrappedStory['stars'];
   linked?: boolean;
+  /** Dim every star except these */
+  highlight?: string[];
 }) {
+  const bright = highlight && new Set(highlight);
   const points = stars.map((star) => ({ ...position(star), id: star.id }));
   const radius = points.length > MAX_LINKED_STARS ? 2.5 : 4;
   // The whole sky lights up within about three seconds, however many stars there are
@@ -70,8 +74,10 @@ export function Constellation({
       )}
       {points.map((p, i) => (
         <g key={p.id} className="animate-star-in" style={{ animationDelay: `${i * step}s` }}>
-          <circle cx={p.x} cy={p.y} r={radius * 2.4} fill="#fcd34d" opacity={0.18} />
-          <circle cx={p.x} cy={p.y} r={radius} fill="#fcd34d" />
+          <g opacity={bright && !bright.has(p.id) ? 0.25 : 1}>
+            <circle cx={p.x} cy={p.y} r={radius * 2.4} fill="#fcd34d" opacity={0.18} />
+            <circle cx={p.x} cy={p.y} r={radius} fill="#fcd34d" />
+          </g>
         </g>
       ))}
     </svg>

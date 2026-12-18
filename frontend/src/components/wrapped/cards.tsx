@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react';
 import type { WrappedPhoto, WrappedStory } from '../../types';
 import { Constellation } from './Constellation';
-import { Action, Hint, Polaroids, Title } from './parts';
+import { Avatar } from '../ui';
+import { LetterCard } from './LetterCard';
+import { Action, BigNumber, DreamText, Hint, Polaroids, Title } from './parts';
 
 export interface StoryCard {
   id: string;
@@ -11,6 +13,9 @@ export interface StoryCard {
 }
 
 interface CardOptions {
+  /** Identifies this user's letter draft in the browser */
+  draftKey: string;
+  onSealed: () => void;
   onClose: () => void;
   onPhotoError: () => void;
 }
@@ -21,7 +26,31 @@ function monthName(month: number): string {
 
 const dreams = (count: number) => `${count} ${count === 1 ? 'dream' : 'dreams'}`;
 
-function quietCards(story: WrappedStory, { onClose }: CardOptions): StoryCard[] {
+const days = (count: number) => (count === 1 ? 'day' : 'days');
+
+const DREAMER_TYPES = {
+  captain: { name: 'The Crew Captain', text: 'Your best dreams come true in good company.' },
+  slow: { name: 'The Slow Burner', text: 'You keep a dream warm until its moment comes.' },
+  planter: { name: 'The Planter', text: 'You plant more than you pick. The harvest is coming.' },
+  leaper: { name: 'The Leaper', text: 'You see it, you want it, you go.' },
+};
+
+function letterCard(story: WrappedStory, { draftKey, onSealed, onClose }: CardOptions): StoryCard {
+  return {
+    id: 'letter',
+    content: (
+      <LetterCard
+        year={story.year}
+        draftKey={draftKey}
+        sealed={story.letterSealed}
+        onSealed={onSealed}
+        onClose={onClose}
+      />
+    ),
+  };
+}
+
+function quietCards(story: WrappedStory, options: CardOptions): StoryCard[] {
   const [oldest] = story.waiting;
   const cards: StoryCard[] = [
     {
@@ -35,7 +64,7 @@ function quietCards(story: WrappedStory, { onClose }: CardOptions): StoryCard[] 
               ? `${dreams(story.planted)} ${story.planted === 1 ? 'was' : 'were'} planted on your lists in ${story.year}.`
               : 'The first star is yours to light.'}
           </Hint>
-          {!oldest && <Action onClick={onClose}>Plant your first dream</Action>}
+          {!oldest && <Action onClick={options.onClose}>Plant your first dream</Action>}
         </>
       ),
     },
@@ -47,16 +76,14 @@ function quietCards(story: WrappedStory, { onClose }: CardOptions): StoryCard[] 
       content: (
         <>
           <Hint>The dream you’ve held the longest</Hint>
-          <div className="max-w-full">
-            <p className="text-3xl font-bold leading-tight line-clamp-4 break-words">{oldest.text}</p>
-          </div>
+          <DreamText>{oldest.text}</DreamText>
           <Hint>What’s one small step you could take this week?</Hint>
-          <Action onClick={onClose}>Back to my lists</Action>
         </>
       ),
     });
   }
 
+  cards.push(letterCard(story, options));
   return cards;
 }
 
@@ -65,6 +92,8 @@ export function buildCards(story: WrappedStory, options: CardOptions): StoryCard
   if (story.quiet) return quietCards(story, options);
 
   const { year, stars, total, includesGroup, season, reel } = story;
+  const { longestWait, spark, crew, topList, dreamerType, waiting } = story;
+  const [closest, ...restOfCrew] = crew;
   const cards: StoryCard[] = [
     {
       id: 'opening',
@@ -87,6 +116,34 @@ export function buildCards(story: WrappedStory, options: CardOptions): StoryCard
       ),
     },
   ];
+
+  if (longestWait) {
+    cards.push({
+      id: 'longest-wait',
+      content: (
+        <>
+          <Hint>The long wait</Hint>
+          <DreamText>{longestWait.text}</DreamText>
+          <BigNumber>{longestWait.days}</BigNumber>
+          <Title>days. You didn’t give up.</Title>
+        </>
+      ),
+    });
+  }
+
+  if (spark) {
+    cards.push({
+      id: 'spark',
+      content: (
+        <>
+          <Hint>The spark</Hint>
+          <DreamText>{spark.text}</DreamText>
+          <BigNumber>{spark.days}</BigNumber>
+          <Title>{days(spark.days)} from idea to done</Title>
+        </>
+      ),
+    });
+  }
 
   if (season) {
     cards.push({
@@ -120,6 +177,98 @@ export function buildCards(story: WrappedStory, options: CardOptions): StoryCard
     });
   }
 
+  if (closest) {
+    cards.push({
+      id: 'closest',
+      content: (
+        <>
+          <Hint>The person you shared the most with</Hint>
+          <Avatar
+            name={closest.name}
+            src={closest.avatarUrl}
+            className="ring-4 ring-accent-300 animate-scale-in"
+            style={{ width: 128, height: 128, fontSize: 44 }}
+          />
+          <DreamText>{closest.name}</DreamText>
+          <Hint>{dreams(closest.count)} came true together in {year}</Hint>
+        </>
+      ),
+    });
+  }
+
+  if (restOfCrew.length > 0) {
+    cards.push({
+      id: 'crew',
+      content: (
+        <>
+          <Title>The rest of your dream crew</Title>
+          <ul className="w-full space-y-3">
+            {restOfCrew.map((member) => (
+              <li
+                key={member.id}
+                className="flex items-center gap-4 rounded-2xl bg-white/10 px-4 py-3 text-left"
+              >
+                <Avatar name={member.name} src={member.avatarUrl} size="lg" className="shrink-0" />
+                <span className="min-w-0">
+                  <span className="block font-bold truncate">{member.name}</span>
+                  <span className="block text-sm text-primary-200">{dreams(member.count)} together</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ),
+    });
+  }
+
+  if (topList) {
+    cards.push({
+      id: 'top-list',
+      content: (
+        <>
+          <Hint>Your brightest bucket list</Hint>
+          <Constellation stars={stars} highlight={topList.starIds} />
+          <DreamText>{topList.name}</DreamText>
+          <Hint>{dreams(topList.count)} came true here</Hint>
+        </>
+      ),
+    });
+  }
+
+  if (dreamerType) {
+    cards.push({
+      id: 'dreamer-type',
+      content: (
+        <>
+          <Hint>In {year}, you were</Hint>
+          <p className="text-5xl font-bold leading-tight text-accent-300 text-balance animate-scale-in">
+            {DREAMER_TYPES[dreamerType].name}
+          </p>
+          <Title>{DREAMER_TYPES[dreamerType].text}</Title>
+        </>
+      ),
+    });
+  }
+
+  if (waiting.length > 0) {
+    cards.push({
+      id: 'waiting',
+      content: (
+        <>
+          <Hint>Still waiting for you</Hint>
+          <Title>Is {year + 1} the year?</Title>
+          <ul className="w-full space-y-3">
+            {waiting.map((dream) => (
+              <li key={dream.id} className="rounded-2xl bg-white/10 px-4 py-3">
+                <p className="line-clamp-2 break-words">{dream.text}</p>
+              </li>
+            ))}
+          </ul>
+        </>
+      ),
+    });
+  }
+
   cards.push({
     id: 'constellation',
     content: (
@@ -127,10 +276,10 @@ export function buildCards(story: WrappedStory, options: CardOptions): StoryCard
         <Constellation stars={stars} linked />
         <Title>Your {year} constellation</Title>
         <Hint>No one else has a sky like this one.</Hint>
-        <Action onClick={options.onClose}>Back to my lists</Action>
       </>
     ),
   });
 
+  cards.push(letterCard(story, options));
   return cards;
 }

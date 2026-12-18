@@ -166,6 +166,11 @@ const timeZoneQuery = () =>
 export const wrapped = {
   status: () => fetchApi<WrappedStatusResponse>(`/wrapped/status${timeZoneQuery()}`),
   get: () => fetchApi<WrappedStoryResponse>(`/wrapped${timeZoneQuery()}`),
+  sealLetter: (body: string) =>
+    fetchApi<MessageResponse>(`/wrapped/letter${timeZoneQuery()}`, {
+      method: 'PUT',
+      body: JSON.stringify({ body }),
+    }),
 };
 
 export { ApiError };

@@ -1,5 +1,5 @@
-import { completionDay, getSeason, isValidTimeZone } from '../lib/wrapped/dates';
-import { buildStory, CompletedItem, StoryInput } from '../lib/wrapped/story';
+import { completionDay, daysBetween, getSavingSeason, getSeason, isValidTimeZone } from '../lib/wrapped/dates';
+import { buildStory, CompletedItem, StoryInput, StoryMember } from '../lib/wrapped/story';
 
 const MADRID = 'Europe/Madrid';
 const LA = 'America/Los_Angeles';
@@ -41,26 +41,47 @@ describe('completionDay', () => {
   });
 });
 
+it('accepts saves for one day after closing', () => {
+  const season = { year: 2026, phase: 'up' };
+  expect(getSavingSeason(new Date('2027-01-15T12:00:00Z'), MADRID)).toEqual(season);
+  expect(getSavingSeason(new Date('2027-01-16T12:00:00Z'), MADRID)).toBeNull();
+  expect(getSavingSeason(new Date('2026-12-17T12:00:00Z'), MADRID)).toBeNull();
+});
+
+it('counts calendar days across a clock change', () => {
+  expect(daysBetween('2026-03-28', '2026-03-30')).toBe(2);
+});
+
 it('recognises valid time zones', () => {
   expect(isValidTimeZone(MADRID)).toBe(true);
   expect(isValidTimeZone('Mars/Olympus')).toBe(false);
 });
 
 describe('buildStory', () => {
-  const owner = { userId: 'me', role: 'owner', joinedAt: new Date('2026-11-01T12:00:00Z') };
+  const member = (userId: string, overrides: Partial<StoryMember> = {}): StoryMember => ({
+    userId,
+    name: userId,
+    avatarUrl: null,
+    role: 'member',
+    joinedAt: new Date('2026-01-01T12:00:00Z'),
+    ...overrides,
+  });
+  const owner = member('me', { role: 'owner', joinedAt: new Date('2026-11-01T12:00:00Z') });
   let n = 0;
   const dream = (completedAt: string, overrides: Partial<CompletedItem> = {}): CompletedItem => ({
     id: `item-${String(++n).padStart(3, '0')}`,
     text: 'A dream',
+    createdAt: new Date(completedAt),
     completedAt: new Date(completedAt),
     completedById: 'me',
     imageKey: null,
+    list: { id: 'list', name: 'My list' },
     members: [owner],
     ...overrides,
   });
   const build = (completed: CompletedItem[], rest: Partial<StoryInput> = {}) =>
     buildStory(
-      { userId: 'me', completed, addedAt: [], waiting: [], ...rest },
+      { userId: 'me', completed, added: [], waiting: [], ...rest },
       { year: 2026, phase: 'back' },
       MADRID
     );
@@ -83,8 +104,8 @@ describe('buildStory', () => {
   });
 
   it('does not credit late joiners with what the group did before', () => {
-    const me = { userId: 'me', role: 'member', joinedAt: new Date('2026-06-10T18:00:00Z') };
-    const other = { userId: 'other', role: 'owner', joinedAt: new Date('2026-01-01T12:00:00Z') };
+    const me = member('me', { joinedAt: new Date('2026-06-10T18:00:00Z') });
+    const other = member('other', { role: 'owner' });
     const group = { members: [me, other], completedById: 'other' };
     const sameDay = dream('2026-06-10T09:00:00Z', group);
     const tickedByMe = dream('2026-03-01T12:00:00Z', { ...group, completedById: 'me' });
@@ -127,10 +148,93 @@ describe('buildStory', () => {
 
   it('describes a quiet year', () => {
     const story = build([], {
-      addedAt: [new Date('2026-04-01T12:00:00Z'), new Date('2025-04-01T12:00:00Z')],
+      added: ['2026-04-01T12:00:00Z', '2025-04-01T12:00:00Z'].map((date) => ({
+        createdAt: new Date(date),
+        personal: true,
+      })),
       waiting: [{ id: 'w', text: 'Learn to sail' }],
     });
     expect(story).toMatchObject({ quiet: true, total: 0, season: null, reel: [], planted: 1 });
     expect(story.waiting).toHaveLength(1);
+  });
+  const waited = (added: string, completed: string, text = 'A dream') =>
+    dream(`${completed}T12:00:00Z`, { createdAt: new Date(`${added}T12:00:00Z`), text });
+
+  it('finds the longest wait and the spark', () => {
+    const story = build([
+      waited('2025-03-01', '2026-03-01', 'Slow'),
+      waited('2026-04-01', '2026-04-04', 'Quick'),
+      waited('2026-05-01', '2026-05-01', 'Same day'),
+      waited('2026-08-01', '2026-02-01', 'Backdated'),
+    ]);
+    expect(story.longestWait).toEqual({ text: 'Slow', days: 365 });
+    expect(story.spark).toEqual({ text: 'Quick', days: 3 });
+  });
+
+  it('never uses one dream as both longest wait and spark', () => {
+    const story = build([waited('2026-01-01', '2026-03-01')]);
+    expect(story.longestWait?.days).toBe(59);
+    expect(story.spark).toBeNull();
+  });
+
+  it('does not call a short wait long', () => {
+    const story = build([waited('2026-01-01', '2026-01-30')]);
+    expect(story.longestWait).toBeNull();
+    expect(story.spark?.days).toBe(29);
+  });
+
+  it('ranks the crew by dreams that count for both', () => {
+    const late = member('Late', { joinedAt: new Date('2026-12-01T12:00:00Z') });
+    const members = [owner, member('Sam'), late];
+    const story = build([
+      dream('2026-02-01T12:00:00Z', { members }),
+      dream('2026-03-01T12:00:00Z', { members: [...members, member('Alba')] }),
+      dream('2026-12-05T12:00:00Z', { members }),
+    ]);
+    expect(story.crew.map((c) => [c.name, c.count])).toEqual([
+      ['Sam', 3],
+      ['Alba', 1],
+      ['Late', 1],
+    ]);
+  });
+
+  it('finds the list with the most completed dreams, then the most recent', () => {
+    const on = (id: string, date: string) => dream(`${date}T12:00:00Z`, { list: { id, name: id } });
+    const [a1, b1, b2, a2] = [
+      on('a', '2026-01-05'),
+      on('b', '2026-02-05'),
+      on('b', '2026-03-05'),
+      on('a', '2026-04-05'),
+    ];
+    expect(build([a1, b1, b2]).topList).toEqual({ name: 'b', count: 2, starIds: [b1.id, b2.id] });
+    expect(build([a1, b1, b2, a2]).topList?.name).toBe('a');
+    expect(build([a1, b1]).topList).toBeNull();
+  });
+
+  describe('dreamer type', () => {
+    const quick = () => waited('2026-04-01', '2026-04-04');
+    const slow = () => waited('2025-01-01', '2026-04-04');
+    const shared = () => ({ ...slow(), members: [owner, member('Sam')] });
+    const added = (count: number, personal = true) =>
+      Array.from({ length: count }, () => ({ createdAt: new Date('2026-02-01T12:00:00Z'), personal }));
+
+    it.each([
+      ['needs two dreams', [slow()], 0, null],
+      ['captain when half are shared', [shared(), slow()], 0, 'captain'],
+      ['slow when the median wait is long', [slow(), slow(), quick()], 9, 'slow'],
+      ['planter at three times as many added', [quick(), quick()], 6, 'planter'],
+      ['leaper otherwise', [quick(), quick()], 5, 'leaper'],
+    ])('%s', (_name, completed, count, expected) => {
+      expect(build(completed, { added: added(count) }).dreamerType).toBe(expected);
+    });
+
+    it('averages the middle two waits', () => {
+      const pair = [waited('2026-01-01', '2026-01-01'), waited('2025-04-01', '2026-04-01')];
+      expect(build(pair).dreamerType).toBe('slow'); // (0 + 365) / 2 = 182.5
+    });
+
+    it('ignores dreams added to shared lists when looking for planters', () => {
+      expect(build([quick(), quick()], { added: added(9, false) }).dreamerType).toBe('leaper');
+    });
   });
 });

@@ -112,4 +112,63 @@ describe('Wrapped Routes', () => {
     expect(response.status).toBe(200);
     expect(response.body.story).toMatchObject({ quiet: true, stars: [], waiting: [], planted: 0 });
   });
+
+  it('should name the crew and the top list without leaking emails', async () => {
+    const user = await createTestUser();
+    const friend = await createTestUser({ name: 'Sam' });
+    const list = await createTestBucketList(user.id, { name: 'Test Wrapped Group', type: 'group' });
+    await prisma.bucketListMember.create({
+      data: { userId: friend.id, bucketListId: list.id, joinedAt: new Date('2026-01-01T12:00:00Z') },
+    });
+    await completeItem(list.id, 'One', friend.id, '2026-03-01T12:00:00Z');
+    await completeItem(list.id, 'Two', user.id, '2026-04-01T12:00:00Z');
+
+    const { body } = await get('/wrapped', user.token);
+    expect(body.story.crew).toEqual([{ id: friend.id, name: 'Sam', avatarUrl: null, count: 2 }]);
+    expect(body.story.topList).toMatchObject({ name: 'Test Wrapped Group', count: 2 });
+    expect(body.story.dreamerType).toBe('captain');
+    expect(JSON.stringify(body)).not.toContain('@test.com');
+  });
+
+  describe('PUT /wrapped/letter', () => {
+    const seal = (token: string, body: unknown) =>
+      request(app).put('/wrapped/letter?tz=Europe/Madrid').set(authHeader(token)).send({ body });
+
+    it('should return 401 when not authenticated', async () => {
+      expect((await request(app).put('/wrapped/letter').send({ body: 'Hi' })).status).toBe(401);
+    });
+
+    it('should seal a letter once and never return its text', async () => {
+      const user = await createTestUser();
+      expect((await get('/wrapped', user.token)).body.story.letterSealed).toBe(false);
+
+      expect((await seal(user.token, '  Dear me  ')).status).toBe(201);
+      expect((await seal(user.token, 'Changed my mind')).status).toBe(409);
+
+      const saved = await prisma.wrapLetter.findMany({ where: { userId: user.id } });
+      expect(saved).toMatchObject([{ year: 2026, body: 'Dear me' }]);
+
+      const { body } = await get('/wrapped', user.token);
+      expect(body.story.letterSealed).toBe(true);
+      expect(JSON.stringify(body)).not.toContain('Dear me');
+    });
+
+    it('should reject empty, oversized and non-text letters', async () => {
+      const user = await createTestUser();
+      for (const body of ['   ', 'x'.repeat(5001), 42, undefined]) {
+        expect((await seal(user.token, body)).status).toBe(400);
+      }
+      expect((await seal(user.token, 'x'.repeat(5000))).status).toBe(201);
+    });
+
+    it('should accept a letter for one day after closing', async () => {
+      const user = await createTestUser();
+      process.env.WRAPPED_NOW = '2027-01-16T12:00:00Z';
+      expect((await seal(user.token, 'Too late')).status).toBe(404);
+      process.env.WRAPPED_NOW = '2027-01-15T12:00:00Z';
+      expect((await seal(user.token, 'Just in time')).status).toBe(201);
+      const saved = await prisma.wrapLetter.findFirst({ where: { userId: user.id } });
+      expect(saved?.year).toBe(2026);
+    });
+  });
 });

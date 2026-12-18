@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { letterDrafts } from '../lib/letterDrafts';
 import { auth } from '../lib/api';
 import type { User } from '../types';
 
@@ -51,6 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } finally {
       setUser(null);
       queryClient.clear();
+      letterDrafts.clearAll();
     }
   }, [queryClient]);
 

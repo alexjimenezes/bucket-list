@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { buildCards } from '../components/wrapped/cards';
 import { StoryPlayer } from '../components/wrapped/StoryPlayer';
+import { useAuth } from '../hooks/useAuth';
 import { ApiError, wrapped } from '../lib/api';
 import type { WrappedPhoto, WrappedStory } from '../types';
 
@@ -27,6 +28,7 @@ function withFreshLinks(current: WrappedStory, latest: WrappedStory): WrappedSto
 export default function Wrapped() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { user } = useAuth();
 
   const { data: story, dataUpdatedAt, error, isFetching, refetch } = useQuery({
     queryKey: QUERY_KEY,
@@ -47,9 +49,21 @@ export default function Wrapped() {
     if (Date.now() - dataUpdatedAt > LINK_LIFETIME_MS) refetch();
   }, [dataUpdatedAt, refetch]);
 
+  const handleSealed = useCallback(() => {
+    queryClient.setQueryData<WrappedStory>(QUERY_KEY, (s) => s && { ...s, letterSealed: true });
+  }, [queryClient]);
+
   const cards = useMemo(
-    () => (story ? buildCards(story, { onClose: handleClose, onPhotoError: handlePhotoError }) : []),
-    [story, handleClose, handlePhotoError]
+    () =>
+      story
+        ? buildCards(story, {
+            draftKey: `${user?.id}:${story.year}`,
+            onSealed: handleSealed,
+            onClose: handleClose,
+            onPhotoError: handlePhotoError,
+          })
+        : [],
+    [story, user?.id, handleSealed, handleClose, handlePhotoError]
   );
 
   if (story) {

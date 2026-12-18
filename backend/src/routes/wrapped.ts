@@ -1,15 +1,28 @@
 import { Router, Request, Response } from 'express';
+import { Prisma } from '@prisma/client';
+import { z } from 'zod';
 import { prisma } from '../config/database';
 import { getSignedImageUrl, isR2Configured } from '../config/r2';
 import { AuthRequest, authMiddleware } from '../middleware/auth';
 import { asyncHandler } from '../middleware/asyncHandler';
 import { AppError } from '../middleware/errorHandler';
-import { getSeason, isValidTimeZone, localDay, Season, yearQueryRange } from '../lib/wrapped/dates';
+import {
+  getSavingSeason,
+  getSeason,
+  isValidTimeZone,
+  localDay,
+  Season,
+  yearQueryRange,
+} from '../lib/wrapped/dates';
 import { buildStory, StoryPhoto } from '../lib/wrapped/story';
 
 const router = Router();
 
 router.use(authMiddleware);
+
+const letterSchema = z.object({
+  body: z.string().trim().min(1).max(5000),
+});
 
 function getTimeZone(req: Request): string {
   const tz = req.query.tz ?? 'UTC';
@@ -25,8 +38,8 @@ function getNow(): Date {
   return override && process.env.NODE_ENV !== 'production' ? new Date(override) : new Date();
 }
 
-function getOpenSeason(tz: string): Season | null {
-  return process.env.WRAPPED_DISABLED === 'true' ? null : getSeason(getNow(), tz);
+function getOpenSeason(tz: string, find = getSeason): Season | null {
+  return process.env.WRAPPED_DISABLED === 'true' ? null : find(getNow(), tz);
 }
 
 async function signPhotos(photos: StoryPhoto[]) {
@@ -81,29 +94,48 @@ router.get(
     const onMyLists = { bucketList: { members: { some: { userId } } } };
     const range = yearQueryRange(season.year);
 
-    const [completed, added, waiting] = await Promise.all([
+    const [completed, added, waiting, letter] = await Promise.all([
       prisma.bucketListItem.findMany({
         where: { ...onMyLists, done: true, completedAt: range },
         select: {
           id: true,
           text: true,
+          createdAt: true,
           completedAt: true,
           completedById: true,
           imageKey: true,
           bucketList: {
-            select: { members: { select: { userId: true, role: true, joinedAt: true } } },
+            select: {
+              id: true,
+              name: true,
+              members: {
+                select: {
+                  userId: true,
+                  role: true,
+                  joinedAt: true,
+                  user: { select: { name: true, avatarUrl: true } },
+                },
+              },
+            },
           },
         },
       }),
       prisma.bucketListItem.findMany({
         where: { ...onMyLists, createdAt: range },
-        select: { createdAt: true },
+        select: {
+          createdAt: true,
+          bucketList: { select: { _count: { select: { members: true } } } },
+        },
       }),
       prisma.bucketListItem.findMany({
         where: { ...onMyLists, done: false },
         select: { id: true, text: true },
         orderBy: { createdAt: 'asc' },
         take: 3,
+      }),
+      prisma.wrapLetter.findUnique({
+        where: { userId_year: { userId, year: season.year } },
+        select: { id: true },
       }),
     ]);
 
@@ -113,9 +145,13 @@ router.get(
         completed: completed.map(({ bucketList, completedAt, ...item }) => ({
           ...item,
           completedAt: completedAt!,
-          members: bucketList.members,
+          list: { id: bucketList.id, name: bucketList.name },
+          members: bucketList.members.map(({ user, ...member }) => ({ ...member, ...user })),
         })),
-        addedAt: added.map((item) => item.createdAt),
+        added: added.map(({ createdAt, bucketList }) => ({
+          createdAt,
+          personal: bucketList._count.members === 1,
+        })),
         waiting,
       },
       season,
@@ -133,8 +169,39 @@ router.get(
         ...story,
         season: story.season && { ...story.season, photos: seasonPhotos },
         reel,
+        letterSealed: letter !== null,
       },
     });
+  })
+);
+
+// Seal the letter to your future self. It can't be changed afterwards.
+router.put(
+  '/letter',
+  asyncHandler<AuthRequest>(async (req, res: Response) => {
+    const tz = getTimeZone(req);
+    const parsed = letterSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new AppError('A letter needs between 1 and 5000 characters', 400);
+    }
+
+    const season = getOpenSeason(tz, getSavingSeason);
+    if (!season) {
+      throw new AppError('The wrap up is not open right now', 404);
+    }
+
+    try {
+      await prisma.wrapLetter.create({
+        data: { userId: req.user!.id, year: season.year, body: parsed.data.body },
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new AppError('Your letter is already sealed', 409);
+      }
+      throw error;
+    }
+
+    res.status(201).json({ message: 'Letter sealed' });
   })
 );
 

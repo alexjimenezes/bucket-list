@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { WrappedPhoto } from '../../types';
+import { cn } from '../../lib/utils';
 
 const TILTS = ['-rotate-3', 'rotate-2', 'rotate-3', '-rotate-2'];
 
@@ -11,12 +12,39 @@ export function Hint({ children }: { children: ReactNode }) {
   return <p className="text-primary-200">{children}</p>;
 }
 
-export function Action({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+export function BigNumber({ children }: { children: ReactNode }) {
+  return <p className="text-8xl font-bold text-accent-300 animate-scale-in">{children}</p>;
+}
+
+/** Text written by the user, up to 500 characters long */
+export function DreamText({ children }: { children: ReactNode }) {
+  return (
+    <div className="max-w-full">
+      <p className="text-3xl font-bold leading-tight line-clamp-4 break-words">{children}</p>
+    </div>
+  );
+}
+
+export function Action({
+  onClick,
+  disabled,
+  quiet = false,
+  children,
+}: {
+  onClick: () => void;
+  disabled?: boolean;
+  quiet?: boolean;
+  children: ReactNode;
+}) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="pointer-events-auto rounded-full bg-accent-300 text-primary-900 font-bold px-6 py-3 hover:bg-accent-200 transition-colors focus:outline-none focus-visible:ring-4 focus-visible:ring-white/60"
+      disabled={disabled}
+      className={cn(
+        'pointer-events-auto rounded-full font-bold px-6 py-3 transition-colors disabled:opacity-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-white/60',
+        quiet ? 'text-primary-200 hover:text-white' : 'bg-accent-300 text-primary-900 hover:bg-accent-200'
+      )}
     >
       {children}
     </button>

@@ -19,6 +19,8 @@ model User {
   memberships         BucketListMember[]
   sentInvitations     Invitation[]       @relation("InvitedBy")
   receivedInvitations Invitation[]       @relation("InvitedUser")
+  wrapLetters         WrapLetter[]
+  northStars          NorthStar[]
 }
 
 model BucketList {
@@ -54,12 +56,13 @@ model BucketListItem {
   done            Boolean   @default(false)
   completedAt     DateTime?
   completedById   String?
-  imageKey        String?   // R2 object key for memory image
+  imageKey        String? // R2 object key for memory image
   imageUploadedAt DateTime?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
-  bucketList BucketList @relation(fields: [bucketListId], references: [id], onDelete: Cascade)
+  bucketList BucketList  @relation(fields: [bucketListId], references: [id], onDelete: Cascade)
+  northStars NorthStar[]
 }
 
 model Invitation {
@@ -76,4 +79,33 @@ model Invitation {
   invitedUser User?      @relation("InvitedUser", fields: [invitedUserId], references: [id])
 
   @@unique([bucketListId, email])
+}
+
+// Letter to your future self, written in the yearly wrap up
+model WrapLetter {
+  id        String   @id @default(uuid())
+  userId    String
+  year      Int // the year being looked back on
+  body      String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, year])
+}
+
+// Up to three dreams a user aims for in a year
+model NorthStar {
+  id           String   @id @default(uuid())
+  userId       String
+  year         Int // the year being aimed at
+  position     Int // 1 to 3
+  itemId       String?
+  textSnapshot String // kept if the dream is deleted
+  createdAt    DateTime @default(now())
+
+  user User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  item BucketListItem? @relation(fields: [itemId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, year, position])
 }

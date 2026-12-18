@@ -28,6 +28,8 @@ export function StoryPlayer({ cards, onClose }: StoryPlayerProps) {
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
+      // Arrows move the cursor while writing
+      if (e.target instanceof HTMLTextAreaElement) return;
       if (e.key === 'ArrowRight') next();
       if (e.key === 'ArrowLeft') previous();
     };
@@ -74,7 +76,8 @@ export function StoryPlayer({ cards, onClose }: StoryPlayerProps) {
       className="fixed inset-0 z-50 h-dvh bg-night text-white flex justify-center select-none touch-pan-y"
       onTouchStart={(e) => {
         touchStart.current =
-          e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+          e.touches.length === 1 && !(e.target instanceof HTMLTextAreaElement)
+            ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
       }}
       onTouchEnd={handleTouchEnd}
     >

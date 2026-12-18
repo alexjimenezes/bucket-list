@@ -82,10 +82,16 @@ export interface WrappedStory extends WrappedSeason {
   stars: { id: string; day: string }[];
   total: number;
   includesGroup: boolean;
+  longestWait: { text: string; days: number } | null;
+  spark: { text: string; days: number } | null;
+  crew: { id: string; name: string; avatarUrl: string | null; count: number }[];
+  topList: { name: string; count: number; starIds: string[] } | null;
+  dreamerType: 'captain' | 'slow' | 'planter' | 'leaper' | null;
   season: { month: number; count: number; photos: WrappedPhoto[] } | null;
   reel: WrappedPhoto[];
   planted: number;
   waiting: { id: string; text: string }[];
+  letterSealed: boolean;
 }
 
 // API Response types

@@ -48,6 +48,18 @@ export function getSeason(now: Date, tz: string): Season | null {
   return null;
 }
 
+const DAY_MS = 86_400_000;
+
+/** Like getSeason, with one more day so something being written at closing time isn't lost */
+export function getSavingSeason(now: Date, tz: string): Season | null {
+  return getSeason(now, tz) ?? getSeason(new Date(now.getTime() - DAY_MS), tz);
+}
+
+/** Whole days between two calendar days (YYYY-MM-DD) */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS);
+}
+
 /** UTC range covering a calendar year in every time zone; filter by day afterwards */
 export function yearQueryRange(year: number): { gte: Date; lt: Date } {
   return {
