@@ -7,6 +7,8 @@
     "build": "prisma generate && tsc",
     "start": "node dist/index.js",
     "test": "jest",
+    "test:db:up": "docker compose -f docker-compose.test.yml up -d --wait",
+    "test:db:down": "docker compose -f docker-compose.test.yml down",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",
     "db:generate": "prisma generate",

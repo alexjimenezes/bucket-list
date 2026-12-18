@@ -176,7 +176,13 @@ npm run start    # Run compiled JavaScript
 
 ## Testing
 
-> **Warning:** Tests currently run against your main database (`DATABASE_URL`). Test data is cleaned up automatically, but see [Known Limitations](#known-limitations--future-improvements) for recommended improvements.
+Tests run against a throwaway local Postgres in Docker, never the database in `.env`. Start it once before testing:
+
+```bash
+npm run test:db:up
+```
+
+Stop it with `npm run test:db:down`. To use another local Postgres, set `TEST_DATABASE_URL`; hosts other than localhost are refused.
 
 ### Run All Tests
 
@@ -500,41 +506,6 @@ npm run db:studio
 | `npm run db:studio` | Open Prisma Studio |
 
 ## Known Limitations & Future Improvements
-
-### Test Database Isolation (High Priority)
-
-**Current Behavior:**
-Tests run against the production/development database specified in `DATABASE_URL`. While test data is automatically cleaned up (users with `@test.com` emails, bucket lists starting with `Test `), this approach has risks:
-
-- If tests crash or timeout, test data may remain in the database
-- Potential for accidental interference with real data
-- Network latency to remote database slows test execution
-
-**Recommended Improvement:**
-Set up a separate test database using one of these approaches:
-
-1. **Separate Neon Database**
-   ```bash
-   # Create .env.test
-   DATABASE_URL="postgresql://...separate-test-db..."
-   ```
-   Update Jest config to load `.env.test`:
-   ```js
-   // jest.config.js
-   setupFiles: ['dotenv/config'],
-   ```
-
-2. **Local PostgreSQL for Tests**
-   ```bash
-   # .env.test
-   DATABASE_URL="postgresql://localhost:5432/bucketlist_test"
-   ```
-
-3. **Neon Database Branching**
-   Use Neon's branching feature to create an isolated `test` branch that can be reset between test runs.
-
-4. **In-Memory Database**
-   Use SQLite with Prisma for faster, isolated tests (requires schema compatibility adjustments).
 
 ### Other Future Improvements
 

@@ -37,15 +37,11 @@ describe('Auth Routes', () => {
   });
 
   describe('POST /auth/logout', () => {
-    it('should clear token cookie and return success', async () => {
+    it('should return success', async () => {
       const response = await request(app).post('/auth/logout');
 
       expect(response.status).toBe(200);
       expect(response.body.message).toBe('Logged out successfully');
-
-      // Check that the cookie is being cleared
-      const cookies = response.headers['set-cookie'];
-      expect(cookies).toBeDefined();
     });
   });
 

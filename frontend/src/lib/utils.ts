@@ -32,3 +32,18 @@ export function timeAgo(dateString: string): string {
   if (seconds < 604800) return `${Math.floor(seconds / 86400)} days ago`;
   return formatDate(dateString);
 }
+
+/**
+ * Value for a date input from a stored completion date.
+ * Picked dates are stored as midnight UTC, so they keep their UTC day;
+ * real timestamps use the viewer's local day.
+ */
+export function toDateInputValue(dateString: string): string {
+  const date = new Date(dateString);
+  const iso = date.toISOString();
+  if (iso.endsWith('T00:00:00.000Z')) return iso.slice(0, 10);
+
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}

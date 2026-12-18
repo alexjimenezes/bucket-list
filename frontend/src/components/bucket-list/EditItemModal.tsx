@@ -1,5 +1,6 @@
 import { useState, useRef } from 'react';
 import { Button, Input, Modal, ModalFooter } from '../ui';
+import { toDateInputValue } from '../../lib/utils';
 import type { BucketListItem } from '../../types';
 
 interface EditItemModalProps {
@@ -22,9 +23,10 @@ export function EditItemModal({
   isUpdating,
 }: EditItemModalProps) {
   const [text, setText] = useState(item.text);
-  const [completedAt, setCompletedAt] = useState(
-    item.completedAt ? new Date(item.completedAt).toISOString().split('T')[0] : ''
+  const [initialCompletedAt] = useState(
+    item.completedAt ? toDateInputValue(item.completedAt) : ''
   );
+  const [completedAt, setCompletedAt] = useState(initialCompletedAt);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
@@ -78,11 +80,9 @@ export function EditItemModal({
     if (text.trim() !== item.text) {
       updates.text = text.trim();
     }
-    if (item.done && completedAt) {
-      const newCompletedAt = new Date(completedAt).toISOString();
-      if (newCompletedAt !== item.completedAt) {
-        updates.completedAt = newCompletedAt;
-      }
+    // Only send the date if it was changed, so other edits keep the original time
+    if (item.done && completedAt && completedAt !== initialCompletedAt) {
+      updates.completedAt = new Date(completedAt).toISOString();
     }
 
     if (Object.keys(updates).length > 0 || selectedFile) {
