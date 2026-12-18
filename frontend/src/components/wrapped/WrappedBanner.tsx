@@ -11,6 +11,8 @@ export function WrappedBanner() {
 
   if (!data?.season) return null;
 
+  const { year, phase } = data.season;
+
   return (
     <Link
       to="/wrapped"
@@ -18,9 +20,9 @@ export function WrappedBanner() {
     >
       <span>
         <span className="block text-lg font-bold">
-          Your {data.season.year} is written in the stars
+          {phase === 'up' ? `Look up, ${year + 1} is waiting` : `Your ${year} is written in the stars`}
         </span>
-        <span className="block text-sm text-primary-200 mt-0.5">See the year you lived</span>
+        <span className="block text-sm text-primary-200 mt-0.5">{phase === 'up' ? 'Choose the dreams to steer by' : 'See the year you lived'}</span>
       </span>
       <span className="shrink-0 rounded-full bg-accent-300 text-primary-900 text-sm font-bold px-4 py-2">
         Open

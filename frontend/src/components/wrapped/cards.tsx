@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
-import type { WrappedPhoto, WrappedStory } from '../../types';
+import type { NorthStarCandidate, WrappedPhoto, WrappedStory } from '../../types';
 import { Constellation } from './Constellation';
 import { Avatar } from '../ui';
 import { LetterCard } from './LetterCard';
+import { NorthStarsCard } from './NorthStarsCard';
 import { Action, BigNumber, DreamText, Hint, Polaroids, Title } from './parts';
 
 export interface StoryCard {
@@ -16,6 +17,15 @@ interface CardOptions {
   /** Identifies this user's letter draft in the browser */
   draftKey: string;
   onSealed: () => void;
+  /** Sealed during this visit, so its card stays to confirm it */
+  sealedNow: boolean;
+  /** January opens with a short recap; this switches to the whole story */
+  isFullStory: boolean;
+  onFullStory: () => void;
+  starSelection: string[] | null;
+  onStarSelect: (selection: string[] | null) => void;
+  onStarsSaved: (itemIds: string[]) => void;
+  onDreamAdded: (candidate: NorthStarCandidate) => void;
   onClose: () => void;
   onPhotoError: () => void;
 }
@@ -50,7 +60,48 @@ function letterCard(story: WrappedStory, { draftKey, onSealed, onClose }: CardOp
   };
 }
 
+/** What every story ends with: North Stars in January, and the letter */
+function closingCards(story: WrappedStory, options: CardOptions): StoryCard[] {
+  if (story.phase === 'back') return [letterCard(story, options)];
+
+  const showLetter = !story.letterSealed || options.sealedNow;
+  const northStars: StoryCard = {
+    id: 'north-stars',
+    content: (
+      <NorthStarsCard
+        year={story.year + 1}
+        northStars={story.northStars}
+        candidates={story.candidates}
+        selection={options.starSelection}
+        onSelect={options.onStarSelect}
+        onSaved={options.onStarsSaved}
+        onAdded={options.onDreamAdded}
+        isLast={!showLetter}
+        onClose={options.onClose}
+      />
+    ),
+  };
+  return showLetter ? [northStars, letterCard(story, options)] : [northStars];
+}
+
 function quietCards(story: WrappedStory, options: CardOptions): StoryCard[] {
+  const isJanuary = story.phase === 'up';
+  if (story.newcomer) {
+    return [
+      {
+        id: 'newcomer',
+        content: (
+          <>
+            <Constellation stars={[]} />
+            <Title>{story.year + 1} is a clear sky</Title>
+            <Hint>Let’s choose the first stars to steer by. Tap to continue.</Hint>
+          </>
+        ),
+      },
+      ...closingCards(story, options),
+    ];
+  }
+
   const [oldest] = story.waiting;
   const cards: StoryCard[] = [
     {
@@ -64,13 +115,14 @@ function quietCards(story: WrappedStory, options: CardOptions): StoryCard[] {
               ? `${dreams(story.planted)} ${story.planted === 1 ? 'was' : 'were'} planted on your lists in ${story.year}.`
               : 'The first star is yours to light.'}
           </Hint>
-          {!oldest && <Action onClick={options.onClose}>Plant your first dream</Action>}
+          {!oldest && !isJanuary && <Action onClick={options.onClose}>Plant your first dream</Action>}
         </>
       ),
     },
   ];
 
-  if (oldest) {
+  // In January, choosing North Stars takes the place of this nudge
+  if (oldest && !isJanuary) {
     cards.push({
       id: 'quiet-waiting',
       content: (
@@ -83,8 +135,26 @@ function quietCards(story: WrappedStory, options: CardOptions): StoryCard[] {
     });
   }
 
-  cards.push(letterCard(story, options));
+  cards.push(...closingCards(story, options));
   return cards;
+}
+
+function lookUpCard({ year, stars, total }: WrappedStory, { onFullStory }: CardOptions): StoryCard {
+  return {
+    id: 'look-up',
+    content: (
+      <>
+        <Constellation stars={stars} linked />
+        <Title>
+          In {year}, you lit {total} {total === 1 ? 'star' : 'stars'}
+        </Title>
+        <Hint>Now look up. {year + 1} is waiting.</Hint>
+        <Action quiet onClick={onFullStory}>
+          Watch my full {year}
+        </Action>
+      </>
+    ),
+  };
 }
 
 /** The cards for a story. Anything with nothing to show is left out. */
@@ -280,6 +350,11 @@ export function buildCards(story: WrappedStory, options: CardOptions): StoryCard
     ),
   });
 
-  cards.push(letterCard(story, options));
+  if (story.phase === 'up' && !options.isFullStory) {
+    const recap = cards.filter((card) => ['season', 'reel', 'closest'].includes(card.id));
+    return [lookUpCard(story, options), ...recap, ...closingCards(story, options)];
+  }
+
+  cards.push(...closingCards(story, options));
   return cards;
 }

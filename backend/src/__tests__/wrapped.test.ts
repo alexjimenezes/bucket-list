@@ -67,20 +67,19 @@ describe('Wrapped Routes', () => {
     }
   });
 
-  it('should hide the January status from people who joined in January', async () => {
+  it('should recognise people who joined in January', async () => {
     process.env.WRAPPED_NOW = '2027-01-05T12:00:00Z';
     const user = await createTestUser();
     const setJoined = (date: string) =>
       prisma.user.update({ where: { id: user.id }, data: { createdAt: new Date(date) } });
 
     await setJoined('2027-01-02T12:00:00Z');
-    expect((await get('/wrapped/status', user.token)).body.season).toBeNull();
+    const status = await get('/wrapped/status', user.token);
+    expect(status.body.season).toEqual({ year: 2026, phase: 'up' });
+    expect((await get('/wrapped', user.token)).body.story.newcomer).toBe(true);
 
     await setJoined('2026-12-02T12:00:00Z');
-    expect((await get('/wrapped/status', user.token)).body.season).toEqual({
-      year: 2026,
-      phase: 'up',
-    });
+    expect((await get('/wrapped', user.token)).body.story.newcomer).toBe(false);
   });
 
   it('should return only the dreams on lists the user belongs to', async () => {
@@ -169,6 +168,100 @@ describe('Wrapped Routes', () => {
       expect((await seal(user.token, 'Just in time')).status).toBe(201);
       const saved = await prisma.wrapLetter.findFirst({ where: { userId: user.id } });
       expect(saved?.year).toBe(2026);
+    });
+  });
+
+  describe('PUT /wrapped/north-stars', () => {
+    const choose = (token: string, itemIds: unknown) =>
+      request(app)
+        .put('/wrapped/north-stars?tz=Europe/Madrid')
+        .set(authHeader(token))
+        .send({ itemIds });
+    const story = async (token: string) => (await get('/wrapped', token)).body.story;
+
+    async function setup(count = 4) {
+      const user = await createTestUser();
+      const list = await createTestBucketList(user.id, { name: 'Test North Stars' });
+      const items = [];
+      for (let i = 0; i < count; i++) items.push(await createTestItem(list.id, { text: `Star ${i}` }));
+      return { user, list, items, ids: items.map((item) => item.id) };
+    }
+
+    beforeEach(() => {
+      process.env.WRAPPED_NOW = '2027-01-05T12:00:00Z';
+    });
+
+    it('should return 401 when not authenticated', async () => {
+      const response = await request(app).put('/wrapped/north-stars').send({ itemIds: [] });
+      expect(response.status).toBe(401);
+    });
+
+    it('should save, replace and clear the choice', async () => {
+      const { user, ids } = await setup();
+      expect((await story(user.token)).candidates).toHaveLength(4);
+
+      expect((await choose(user.token, [ids[2], ids[0], ids[1]])).status).toBe(200);
+      expect((await story(user.token)).northStars.map((s: { itemId: string }) => s.itemId)).toEqual([
+        ids[2],
+        ids[0],
+        ids[1],
+      ]);
+      const saved = await prisma.northStar.findMany({ where: { userId: user.id } });
+      expect(saved.map((s) => s.year)).toEqual([2027, 2027, 2027]);
+
+      expect((await choose(user.token, [ids[3]])).status).toBe(200);
+      expect((await story(user.token)).northStars).toEqual([
+        { itemId: ids[3], text: 'Star 3', done: false },
+      ]);
+
+      expect((await choose(user.token, [])).status).toBe(200);
+      expect((await story(user.token)).northStars).toEqual([]);
+    });
+
+    it('should reject too many, repeated and malformed choices', async () => {
+      const { user, ids } = await setup();
+      for (const choice of [ids, [ids[0], ids[0]], 'x', [1], undefined, ['missing']]) {
+        expect((await choose(user.token, choice)).status).toBe(400);
+      }
+    });
+
+    it("should reject a stranger's dream and a finished one, keeping the old choice", async () => {
+      const { user, list, ids } = await setup(1);
+      const other = await setup(1);
+      const finished = await completeItem(list.id, 'Done', user.id, '2026-05-01T12:00:00Z');
+      await choose(user.token, ids);
+
+      expect((await choose(user.token, [other.ids[0]])).status).toBe(400);
+      expect((await choose(user.token, [ids[0], finished.id])).status).toBe(400);
+      expect((await story(user.token)).northStars).toHaveLength(1);
+    });
+
+    it('should keep a chosen dream that has come true', async () => {
+      const { user, ids } = await setup(2);
+      await choose(user.token, [ids[0]]);
+      await prisma.bucketListItem.update({ where: { id: ids[0] }, data: { done: true } });
+
+      expect((await story(user.token)).northStars).toEqual([
+        { itemId: ids[0], text: 'Star 0', done: true },
+      ]);
+      expect((await choose(user.token, ids)).status).toBe(200);
+    });
+
+    it('should remember the text of a deleted dream', async () => {
+      const { user, ids } = await setup(1);
+      await choose(user.token, ids);
+      await prisma.bucketListItem.delete({ where: { id: ids[0] } });
+      expect((await story(user.token)).northStars).toEqual([
+        { itemId: null, text: 'Star 0', done: false },
+      ]);
+    });
+
+    it('should stay out of the December story and close with the season', async () => {
+      const { user, ids } = await setup(1);
+      process.env.WRAPPED_NOW = '2026-12-20T12:00:00Z';
+      expect(await story(user.token)).toMatchObject({ northStars: [], candidates: [] });
+      process.env.WRAPPED_NOW = '2027-01-16T12:00:00Z';
+      expect((await choose(user.token, ids)).status).toBe(404);
     });
   });
 });

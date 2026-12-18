@@ -171,6 +171,11 @@ export const wrapped = {
       method: 'PUT',
       body: JSON.stringify({ body }),
     }),
+  saveNorthStars: (itemIds: string[]) =>
+    fetchApi<MessageResponse>(`/wrapped/north-stars${timeZoneQuery()}`, {
+      method: 'PUT',
+      body: JSON.stringify({ itemIds }),
+    }),
 };
 
 export { ApiError };

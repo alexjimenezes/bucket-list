@@ -1,11 +1,11 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { buildCards } from '../components/wrapped/cards';
 import { StoryPlayer } from '../components/wrapped/StoryPlayer';
 import { useAuth } from '../hooks/useAuth';
 import { ApiError, wrapped } from '../lib/api';
-import type { WrappedPhoto, WrappedStory } from '../types';
+import type { NorthStarCandidate, WrappedPhoto, WrappedStory } from '../types';
 
 const QUERY_KEY = ['wrapped'];
 const LINK_LIFETIME_MS = 55 * 60 * 1000;
@@ -29,6 +29,9 @@ export default function Wrapped() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { user } = useAuth();
+  const [isFullStory, setIsFullStory] = useState(false);
+  const [sealedNow, setSealedNow] = useState(false);
+  const [starSelection, setStarSelection] = useState<string[] | null>(null);
 
   const { data: story, dataUpdatedAt, error, isFetching, refetch } = useQuery({
     queryKey: QUERY_KEY,
@@ -49,9 +52,38 @@ export default function Wrapped() {
     if (Date.now() - dataUpdatedAt > LINK_LIFETIME_MS) refetch();
   }, [dataUpdatedAt, refetch]);
 
+  const updateStory = useCallback(
+    (change: (story: WrappedStory) => Partial<WrappedStory>) =>
+      queryClient.setQueryData<WrappedStory>(QUERY_KEY, (s) => s && { ...s, ...change(s) }),
+    [queryClient]
+  );
+
   const handleSealed = useCallback(() => {
-    queryClient.setQueryData<WrappedStory>(QUERY_KEY, (s) => s && { ...s, letterSealed: true });
-  }, [queryClient]);
+    setSealedNow(true);
+    updateStory(() => ({ letterSealed: true }));
+  }, [updateStory]);
+
+  const handleStarsSaved = useCallback(
+    (itemIds: string[]) => {
+      updateStory(({ candidates }) => ({
+        northStars: itemIds.flatMap((id) =>
+          candidates
+            .filter((dream) => dream.id === id)
+            .map(({ text, done }) => ({ itemId: id, text, done }))
+        ),
+      }));
+      setStarSelection(null);
+    },
+    [updateStory]
+  );
+
+  const handleDreamAdded = useCallback(
+    (candidate: NorthStarCandidate) =>
+      updateStory(({ candidates }) => ({ candidates: [candidate, ...candidates] })),
+    [updateStory]
+  );
+
+  const handleFullStory = useCallback(() => setIsFullStory(true), []);
 
   const cards = useMemo(
     () =>
@@ -59,15 +91,34 @@ export default function Wrapped() {
         ? buildCards(story, {
             draftKey: `${user?.id}:${story.year}`,
             onSealed: handleSealed,
+            sealedNow,
+            isFullStory,
+            onFullStory: handleFullStory,
+            starSelection,
+            onStarSelect: setStarSelection,
+            onStarsSaved: handleStarsSaved,
+            onDreamAdded: handleDreamAdded,
             onClose: handleClose,
             onPhotoError: handlePhotoError,
           })
         : [],
-    [story, user?.id, handleSealed, handleClose, handlePhotoError]
+    [
+      story,
+      user?.id,
+      sealedNow,
+      isFullStory,
+      starSelection,
+      handleSealed,
+      handleFullStory,
+      handleStarsSaved,
+      handleDreamAdded,
+      handleClose,
+      handlePhotoError,
+    ]
   );
 
   if (story) {
-    return <StoryPlayer cards={cards} onClose={handleClose} />;
+    return <StoryPlayer key={isFullStory ? 'full' : 'short'} cards={cards} onClose={handleClose} />;
   }
 
   if (error instanceof ApiError && error.status === 404) {

@@ -77,6 +77,14 @@ export interface WrappedPhoto {
   url: string;
 }
 
+export interface NorthStarCandidate {
+  id: string;
+  text: string;
+  done: boolean;
+  listName: string;
+  shared: boolean;
+}
+
 export interface WrappedStory extends WrappedSeason {
   quiet: boolean;
   stars: { id: string; day: string }[];
@@ -92,6 +100,9 @@ export interface WrappedStory extends WrappedSeason {
   planted: number;
   waiting: { id: string; text: string }[];
   letterSealed: boolean;
+  newcomer: boolean;
+  northStars: { itemId: string | null; text: string; done: boolean }[];
+  candidates: NorthStarCandidate[];
 }
 
 // API Response types

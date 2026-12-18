@@ -26,19 +26,21 @@ export function DreamText({ children }: { children: ReactNode }) {
 }
 
 export function Action({
+  type = 'button',
   onClick,
   disabled,
   quiet = false,
   children,
 }: {
-  onClick: () => void;
+  type?: 'button' | 'submit';
+  onClick?: () => void;
   disabled?: boolean;
   quiet?: boolean;
   children: ReactNode;
 }) {
   return (
     <button
-      type="button"
+      type={type}
       onClick={onClick}
       disabled={disabled}
       className={cn(

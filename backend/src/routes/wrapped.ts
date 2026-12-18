@@ -24,6 +24,55 @@ const letterSchema = z.object({
   body: z.string().trim().min(1).max(5000),
 });
 
+const northStarsSchema = z.object({
+  itemIds: z
+    .array(z.string().min(1))
+    .max(3)
+    .refine((ids) => new Set(ids).size === ids.length),
+});
+
+/**
+ * Dreams a user can choose as North Stars for a year: unfinished ones on their
+ * lists, plus those already chosen, which may have come true since.
+ */
+function northStarCandidates(userId: string, year: number): Prisma.BucketListItemWhereInput {
+  return {
+    bucketList: { members: { some: { userId } } },
+    OR: [{ done: false }, { northStars: { some: { userId, year } } }],
+  };
+}
+
+/** What the January story needs to choose and show North Stars */
+async function getNorthStars(userId: string, year: number) {
+  const [chosen, items] = await Promise.all([
+    prisma.northStar.findMany({ where: { userId, year }, orderBy: { position: 'asc' } }),
+    prisma.bucketListItem.findMany({
+      where: northStarCandidates(userId, year),
+      select: {
+        id: true,
+        text: true,
+        done: true,
+        bucketList: { select: { name: true, _count: { select: { members: true } } } },
+      },
+      orderBy: { createdAt: 'asc' },
+    }),
+  ]);
+
+  const candidates = items.map(({ bucketList, ...item }) => ({
+    ...item,
+    listName: bucketList.name,
+    shared: bucketList._count.members > 1,
+  }));
+
+  // Fall back to the saved text if the dream was deleted or the user left its list
+  const northStars = chosen.map(({ itemId, textSnapshot }) => {
+    const item = candidates.find((candidate) => candidate.id === itemId);
+    return { itemId: item?.id ?? null, text: item?.text ?? textSnapshot, done: item?.done ?? false };
+  });
+
+  return { northStars, candidates };
+}
+
 function getTimeZone(req: Request): string {
   const tz = req.query.tz ?? 'UTC';
   if (typeof tz !== 'string' || !isValidTimeZone(tz)) {
@@ -63,16 +112,7 @@ router.get(
   '/status',
   asyncHandler<AuthRequest>(async (req, res: Response) => {
     const tz = getTimeZone(req);
-    let season = getOpenSeason(tz);
-
-    // Someone who signed up in January has no previous year to look back on
-    if (season?.phase === 'up') {
-      const user = await prisma.user.findUniqueOrThrow({
-        where: { id: req.user!.id },
-        select: { createdAt: true },
-      });
-      if (localDay(user.createdAt, tz) > `${season.year}-12-31`) season = null;
-    }
+    const season = getOpenSeason(tz);
 
     res.set('Cache-Control', 'private, no-store');
     res.json({ season });
@@ -94,7 +134,7 @@ router.get(
     const onMyLists = { bucketList: { members: { some: { userId } } } };
     const range = yearQueryRange(season.year);
 
-    const [completed, added, waiting, letter] = await Promise.all([
+    const [completed, added, waiting, letter, user, stars] = await Promise.all([
       prisma.bucketListItem.findMany({
         where: { ...onMyLists, done: true, completedAt: range },
         select: {
@@ -137,6 +177,10 @@ router.get(
         where: { userId_year: { userId, year: season.year } },
         select: { id: true },
       }),
+      prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { createdAt: true } }),
+      season.phase === 'up'
+        ? getNorthStars(userId, season.year + 1)
+        : { northStars: [], candidates: [] },
     ]);
 
     const story = buildStory(
@@ -170,6 +214,9 @@ router.get(
         season: story.season && { ...story.season, photos: seasonPhotos },
         reel,
         letterSealed: letter !== null,
+        // Signed up in January, so there is no previous year to look back on
+        newcomer: story.quiet && localDay(user.createdAt, tz) > `${season.year}-12-31`,
+        ...stars,
       },
     });
   })
@@ -202,6 +249,57 @@ router.put(
     }
 
     res.status(201).json({ message: 'Letter sealed' });
+  })
+);
+
+// Choose up to three dreams to aim for. Replaces any previous choice.
+router.put(
+  '/north-stars',
+  asyncHandler<AuthRequest>(async (req, res: Response) => {
+    const userId = req.user!.id;
+    const tz = getTimeZone(req);
+    const parsed = northStarsSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new AppError('Choose up to three different dreams', 400);
+    }
+
+    const season = getOpenSeason(tz, getSavingSeason);
+    if (!season) {
+      throw new AppError('The wrap up is not open right now', 404);
+    }
+
+    const { itemIds } = parsed.data;
+    const year = season.year + 1;
+    const items = await prisma.bucketListItem.findMany({
+      where: { id: { in: itemIds }, ...northStarCandidates(userId, year) },
+      select: { id: true, text: true },
+    });
+    const texts = new Map(items.map((item) => [item.id, item.text]));
+    if (texts.size !== itemIds.length) {
+      throw new AppError('Choose unfinished dreams from your own lists', 400);
+    }
+
+    try {
+      await prisma.$transaction([
+        prisma.northStar.deleteMany({ where: { userId, year } }),
+        prisma.northStar.createMany({
+          data: itemIds.map((itemId, index) => ({
+            userId,
+            year,
+            position: index + 1,
+            itemId,
+            textSnapshot: texts.get(itemId)!,
+          })),
+        }),
+      ]);
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new AppError('Your North Stars were just changed somewhere else', 409);
+      }
+      throw error;
+    }
+
+    res.json({ message: 'North Stars saved' });
   })
 );
 

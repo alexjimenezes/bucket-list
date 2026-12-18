@@ -3,6 +3,9 @@ import type { StoryCard } from './cards';
 
 const SWIPE_DISTANCE = 50;
 
+const isField = (target: EventTarget) =>
+  target instanceof Element && target.matches('input, textarea, select');
+
 interface StoryPlayerProps {
   cards: StoryCard[];
   onClose: () => void;
@@ -29,7 +32,7 @@ export function StoryPlayer({ cards, onClose }: StoryPlayerProps) {
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
       // Arrows move the cursor while writing
-      if (e.target instanceof HTMLTextAreaElement) return;
+      if (e.target && isField(e.target)) return;
       if (e.key === 'ArrowRight') next();
       if (e.key === 'ArrowLeft') previous();
     };
@@ -76,7 +79,7 @@ export function StoryPlayer({ cards, onClose }: StoryPlayerProps) {
       className="fixed inset-0 z-50 h-dvh bg-night text-white flex justify-center select-none touch-pan-y"
       onTouchStart={(e) => {
         touchStart.current =
-          e.touches.length === 1 && !(e.target instanceof HTMLTextAreaElement)
+          e.touches.length === 1 && !isField(e.target)
             ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
       }}
       onTouchEnd={handleTouchEnd}
