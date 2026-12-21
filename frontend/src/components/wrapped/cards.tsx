@@ -2,8 +2,10 @@ import type { ReactNode } from 'react';
 import type { NorthStarCandidate, WrappedPhoto, WrappedStory } from '../../types';
 import { Constellation } from './Constellation';
 import { Avatar } from '../ui';
+import { cn } from '../../lib/utils';
 import { LetterCard } from './LetterCard';
 import { NorthStarsCard } from './NorthStarsCard';
+import { PastLetterCard } from './PastLetterCard';
 import { Action, BigNumber, DreamText, Hint, Polaroids, Title } from './parts';
 
 export interface StoryCard {
@@ -60,6 +62,66 @@ function letterCard(story: WrappedStory, { draftKey, onSealed, onClose }: CardOp
   };
 }
 
+/** What every story opens with: what was promised a year ago */
+function openingCards({ year, pastLetter, pastNorthStars }: WrappedStory): StoryCard[] {
+  const cards: StoryCard[] = [];
+
+  if (pastLetter) {
+    cards.push({
+      id: 'past-letter',
+      content: <PastLetterCard year={pastLetter.year} body={pastLetter.body} />,
+    });
+  }
+
+  if (pastNorthStars.length > 0) {
+    const lit = pastNorthStars.filter((star) => star.done).length;
+    cards.push({
+      id: 'past-north-stars',
+      content: (
+        <>
+          <Hint>The North Stars you chose for {year}</Hint>
+          <ul className="w-full space-y-3">
+            {pastNorthStars.map((star, i) => (
+              <li
+                key={i}
+                className={cn(
+                  'flex items-center gap-3 rounded-2xl border px-4 py-4 text-left',
+                  star.done ? 'border-accent-300/60 bg-accent-300/10' : 'border-white/15 bg-white/5'
+                )}
+              >
+                <span aria-hidden="true" className={cn('text-2xl', star.done ? 'text-accent-300' : 'text-white/40')}>
+                  {star.done ? '★' : '☆'}
+                </span>
+                <span className="min-w-0">
+                  <span className="font-bold line-clamp-2 break-words">{star.text}</span>
+                  <span className="block text-sm text-primary-200">
+                    {star.done
+                      ? star.day
+                        ? `Came true in ${monthName(Number(star.day.slice(5, 7)))}`
+                        : 'Came true'
+                      : star.gone
+                        ? 'No longer on your lists'
+                        : 'Still shining ahead'}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <Title>
+            {lit === pastNorthStars.length
+              ? 'You reached every one'
+              : lit > 0
+                ? `${lit} of ${pastNorthStars.length} came true`
+                : 'They’re still out there'}
+          </Title>
+        </>
+      ),
+    });
+  }
+
+  return cards;
+}
+
 /** What every story ends with: North Stars in January, and the letter */
 function closingCards(story: WrappedStory, options: CardOptions): StoryCard[] {
   if (story.phase === 'back') return [letterCard(story, options)];
@@ -102,8 +164,10 @@ function quietCards(story: WrappedStory, options: CardOptions): StoryCard[] {
     ];
   }
 
+  const opening = openingCards(story);
   const [oldest] = story.waiting;
   const cards: StoryCard[] = [
+    ...opening,
     {
       id: 'quiet',
       content: (
@@ -165,6 +229,7 @@ export function buildCards(story: WrappedStory, options: CardOptions): StoryCard
   const { longestWait, spark, crew, topList, dreamerType, waiting } = story;
   const [closest, ...restOfCrew] = crew;
   const cards: StoryCard[] = [
+    ...openingCards(story),
     {
       id: 'opening',
       content: (
@@ -352,7 +417,12 @@ export function buildCards(story: WrappedStory, options: CardOptions): StoryCard
 
   if (story.phase === 'up' && !options.isFullStory) {
     const recap = cards.filter((card) => ['season', 'reel', 'closest'].includes(card.id));
-    return [lookUpCard(story, options), ...recap, ...closingCards(story, options)];
+    return [
+      ...openingCards(story),
+      lookUpCard(story, options),
+      ...recap,
+      ...closingCards(story, options),
+    ];
   }
 
   cards.push(...closingCards(story, options));

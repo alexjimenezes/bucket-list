@@ -103,6 +103,10 @@ export interface WrappedStory extends WrappedSeason {
   newcomer: boolean;
   northStars: { itemId: string | null; text: string; done: boolean }[];
   candidates: NorthStarCandidate[];
+  /** The letter sealed a year ago, opened now */
+  pastLetter: { year: number; body: string } | null;
+  /** The North Stars chosen for this year, and how they turned out */
+  pastNorthStars: { text: string; done: boolean; day: string | null; gone: boolean }[];
 }
 
 // API Response types

@@ -264,4 +264,61 @@ describe('Wrapped Routes', () => {
       expect((await choose(user.token, ids)).status).toBe(404);
     });
   });
+
+  describe('opening last year', () => {
+    const story = async (token: string) => (await get('/wrapped?tz=Europe/Madrid', token)).body.story;
+
+    it('should open the letter a year later, only for its writer', async () => {
+      const user = await createTestUser();
+      const stranger = await createTestUser();
+      await prisma.wrapLetter.create({ data: { userId: user.id, year: 2026, body: 'Dear me' } });
+
+      for (const now of ['2026-12-20T12:00:00Z', '2027-01-05T12:00:00Z']) {
+        process.env.WRAPPED_NOW = now;
+        expect((await story(user.token)).pastLetter).toBeNull();
+      }
+
+      for (const now of ['2027-12-20T12:00:00Z', '2028-01-05T12:00:00Z']) {
+        process.env.WRAPPED_NOW = now;
+        expect((await story(user.token)).pastLetter).toEqual({ year: 2026, body: 'Dear me' });
+        expect(JSON.stringify(await story(stranger.token))).not.toContain('Dear me');
+      }
+    });
+
+    it("should show how this year's North Stars turned out", async () => {
+      const user = await createTestUser();
+      const list = await createTestBucketList(user.id, { name: 'Test Past Stars' });
+      const other = await createTestBucketList((await createTestUser()).id, { name: 'Test Left List' });
+      const lit = await createTestItem(list.id, { text: 'Lit' });
+      const waiting = await createTestItem(list.id, { text: 'Waiting' });
+      const deleted = await createTestItem(list.id, { text: 'Deleted' });
+      const left = await createTestItem(other.id, { text: 'Left behind' });
+
+      await prisma.northStar.createMany({
+        data: [lit, waiting, deleted, left].map((item, i) => ({
+          userId: user.id,
+          year: 2027,
+          position: i + 1,
+          itemId: item.id,
+          textSnapshot: `${item.text} (saved)`,
+        })),
+      });
+      await prisma.bucketListItem.update({
+        where: { id: lit.id },
+        data: { done: true, completedAt: new Date('2027-03-31T23:30:00Z') },
+      });
+      await prisma.bucketListItem.delete({ where: { id: deleted.id } });
+
+      process.env.WRAPPED_NOW = '2026-12-20T12:00:00Z';
+      expect((await story(user.token)).pastNorthStars).toEqual([]);
+
+      process.env.WRAPPED_NOW = '2027-12-20T12:00:00Z';
+      expect((await story(user.token)).pastNorthStars).toEqual([
+        { text: 'Lit', done: true, day: '2027-04-01', gone: false },
+        { text: 'Waiting', done: false, day: null, gone: false },
+        { text: 'Deleted (saved)', done: false, day: null, gone: true },
+        { text: 'Left behind (saved)', done: false, day: null, gone: true },
+      ]);
+    });
+  });
 });

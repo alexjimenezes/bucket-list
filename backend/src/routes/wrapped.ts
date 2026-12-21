@@ -7,6 +7,7 @@ import { AuthRequest, authMiddleware } from '../middleware/auth';
 import { asyncHandler } from '../middleware/asyncHandler';
 import { AppError } from '../middleware/errorHandler';
 import {
+  completionDay,
   getSavingSeason,
   getSeason,
   isValidTimeZone,
@@ -107,6 +108,46 @@ async function signPhotos(photos: StoryPhoto[]) {
   return signed.filter((photo) => photo !== null);
 }
 
+/**
+ * What was promised a year ago: the letter sealed last season, and how the
+ * North Stars chosen for this year turned out
+ */
+async function getPastPromises(userId: string, year: number, tz: string) {
+  const [letter, stars] = await Promise.all([
+    prisma.wrapLetter.findUnique({
+      where: { userId_year: { userId, year: year - 1 } },
+      select: { body: true },
+    }),
+    prisma.northStar.findMany({
+      where: { userId, year },
+      orderBy: { position: 'asc' },
+      select: {
+        textSnapshot: true,
+        item: {
+          select: {
+            text: true,
+            done: true,
+            completedAt: true,
+            bucketList: { select: { members: { where: { userId }, select: { id: true } } } },
+          },
+        },
+      },
+    }),
+  ]);
+
+  return {
+    pastLetter: letter && { year: year - 1, body: letter.body },
+    pastNorthStars: stars.map(({ textSnapshot, item }) => {
+      // Deleted, or on a list the user has left: only the saved text is known
+      if (!item || item.bucketList.members.length === 0) {
+        return { text: textSnapshot, done: false, day: null, gone: true };
+      }
+      const day = item.done && item.completedAt ? completionDay(item.completedAt, tz) : null;
+      return { text: item.text, done: item.done, day, gone: false };
+    }),
+  };
+}
+
 // Whether the wrap up is open for the current user
 router.get(
   '/status',
@@ -134,7 +175,7 @@ router.get(
     const onMyLists = { bucketList: { members: { some: { userId } } } };
     const range = yearQueryRange(season.year);
 
-    const [completed, added, waiting, letter, user, stars] = await Promise.all([
+    const [completed, added, waiting, letter, user, stars, past] = await Promise.all([
       prisma.bucketListItem.findMany({
         where: { ...onMyLists, done: true, completedAt: range },
         select: {
@@ -181,6 +222,7 @@ router.get(
       season.phase === 'up'
         ? getNorthStars(userId, season.year + 1)
         : { northStars: [], candidates: [] },
+      getPastPromises(userId, season.year, tz),
     ]);
 
     const story = buildStory(
@@ -217,6 +259,7 @@ router.get(
         // Signed up in January, so there is no previous year to look back on
         newcomer: story.quiet && localDay(user.createdAt, tz) > `${season.year}-12-31`,
         ...stars,
+        ...past,
       },
     });
   })
